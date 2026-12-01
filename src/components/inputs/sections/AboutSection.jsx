@@ -600,7 +600,7 @@ export default function AboutSection() {
                       <a
                         href="https://github.com/aniket-g-3101"
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="group relative inline-flex flex-col items-start cursor-pointer"
                       >
                         <div className={`flex items-center gap-2 font-sans-body font-bold text-xs tracking-[0.2em] uppercase transition-colors ${isDarkMode ? "text-slate-200 group-hover:text-indigo-400" : "text-slate-700 group-hover:text-indigo-600"
@@ -615,7 +615,7 @@ export default function AboutSection() {
                       <a
                         href="https://linkedin.com/in/aniketgavali"
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="group relative inline-flex flex-col items-start cursor-pointer"
                       >
                         <div className={`flex items-center gap-2 font-sans-body font-bold text-xs tracking-[0.2em] uppercase transition-colors ${isDarkMode ? "text-slate-200 group-hover:text-indigo-400" : "text-slate-700 group-hover:text-indigo-600"

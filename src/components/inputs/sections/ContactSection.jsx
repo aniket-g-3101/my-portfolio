@@ -20,6 +20,19 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { getAnimationConfig, getMotionPreferences } from "../../../lib/gsap/animationConfig";
+import {
+  openExternalUrl,
+  sanitizeTextInput,
+  parseValidTimestamp,
+  safeGetStorage,
+  safeSetStorage,
+} from "../../../utils/security";
+
+const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID?.trim() || "";
+const EMAILJS_TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID?.trim() || "";
+const EMAILJS_PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY?.trim() || "";
+const SUBMIT_COOLDOWN_MS = 60_000;
+const MIN_FORM_FILL_MS = 1_200;
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -74,6 +87,9 @@ export default function ContactSection() {
   const [activeChip, setActiveChip] = useState(null);
   const [copiedNotification, setCopiedNotification] = useState("");
   const [hoveredNode, setHoveredNode] = useState(null);
+  const [honeypot, setHoneypot] = useState("");
+  const formMountedAtRef = useRef(Date.now());
+  const lastSubmitMemoryRef = useRef(0);
 
   // Copy helper with visual notification banner
   const triggerCopy = async (text, label) => {
@@ -82,7 +98,9 @@ export default function ContactSection() {
       setCopiedNotification(`Copied ${label} to clipboard!`);
       setTimeout(() => setCopiedNotification(""), 2500);
     } catch (err) {
-      console.error("Failed to copy:", err);
+      if (import.meta.env.DEV) {
+        console.error("Failed to copy:", err);
+      }
     }
   };
 
@@ -101,7 +119,8 @@ export default function ContactSection() {
   const validateEmail = (email) => {
     const trimmedEmail = email.trim();
     if (!trimmedEmail) return "Email is required";
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (/[\r\n\s]/.test(trimmedEmail)) return "Please enter a valid email address";
+    const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
     if (!emailRegex.test(trimmedEmail)) return "Please enter a valid email address";
     if (trimmedEmail.length > 254) return "Email is too long";
     const typos = {
@@ -173,6 +192,17 @@ export default function ContactSection() {
     setIsSubmitting(true);
     setStatus({ type: "", message: "" });
 
+    // Silent bot trap: honeypot populated or impossibly fast automated submission
+    const now = Date.now();
+    if (honeypot.trim() !== "" || now - formMountedAtRef.current < MIN_FORM_FILL_MS) {
+      setStatus({
+        type: "error",
+        message: "Unable to send message right now. Please try again later.",
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
     setTouched({ name: true, email: true, message: true });
 
     const nameError = validateName(formData.name);
@@ -195,28 +225,44 @@ export default function ContactSection() {
     }
 
     const trimmedData = {
-      name: formData.name.trim(),
-      email: formData.email.trim().toLowerCase(),
-      message: formData.message.trim(),
+      name: sanitizeTextInput(formData.name),
+      email: sanitizeTextInput(formData.email).toLowerCase(),
+      message: sanitizeTextInput(formData.message, { allowNewlines: true }),
     };
 
-    const lastSubmitTime = localStorage.getItem("lastContactSubmit");
-    if (lastSubmitTime) {
-      const timeDiff = Date.now() - parseInt(lastSubmitTime, 10);
-      if (timeDiff < 60000) {
-        setStatus({
-          type: "error",
-          message: "Please wait a minute before sending another message.",
-        });
-        setIsSubmitting(false);
-        return;
-      }
+    if (trimmedData.name.length < 2 || trimmedData.message.length < 2) {
+      setStatus({
+        type: "error",
+        message: "Please fix the errors before submitting.",
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
+    const storedTimestamp = parseValidTimestamp(safeGetStorage("lastContactSubmit"), now);
+    const lastSubmit = Math.max(lastSubmitMemoryRef.current, storedTimestamp || 0);
+    if (lastSubmit > 0 && now - lastSubmit < SUBMIT_COOLDOWN_MS) {
+      setStatus({
+        type: "error",
+        message: "Please wait a minute before sending another message.",
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (!EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID || !EMAILJS_PUBLIC_KEY) {
+      setStatus({
+        type: "error",
+        message: "Contact service is not configured. Please email me directly at aniket.g.dev@gmail.com",
+      });
+      setIsSubmitting(false);
+      return;
     }
 
     try {
       const result = await emailjs.send(
-        "service_ga4b2wb",
-        "template_pfo59z3",
+        EMAILJS_SERVICE_ID,
+        EMAILJS_TEMPLATE_ID,
         {
           from_name: trimmedData.name,
           from_email: trimmedData.email,
@@ -224,10 +270,14 @@ export default function ContactSection() {
           time: new Date().toLocaleString(),
           to_name: "Aniket Gavali",
         },
-        "1lpiSwcZmp-fi2-c4"
+        EMAILJS_PUBLIC_KEY
       );
 
       if (result.text === "OK") {
+        const sentAt = Date.now();
+        lastSubmitMemoryRef.current = sentAt;
+        safeSetStorage("lastContactSubmit", sentAt.toString());
+
         setIsSentSuccess(true);
         setStatus({
           type: "success",
@@ -237,7 +287,6 @@ export default function ContactSection() {
         setErrors({ name: "", email: "", message: "" });
         setTouched({ name: false, email: false, message: false });
         setActiveChip(null);
-        localStorage.setItem("lastContactSubmit", Date.now().toString());
 
         setTimeout(() => {
           setIsSentSuccess(false);
@@ -250,7 +299,9 @@ export default function ContactSection() {
         type: "error",
         message: "Failed to send message. Please email me directly at aniket.g.dev@gmail.com",
       });
-      console.error("EmailJS Error:", error);
+      if (import.meta.env.DEV) {
+        console.error("EmailJS Error:", error);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -475,6 +526,30 @@ export default function ContactSection() {
 
               {/* Form Input Controls */}
               <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
+                {/* Invisible anti-bot honeypot field */}
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    left: "-9999px",
+                    width: "1px",
+                    height: "1px",
+                    overflow: "hidden",
+                    opacity: 0,
+                    pointerEvents: "none",
+                  }}
+                >
+                  <label htmlFor="contact-website">Website</label>
+                  <input
+                    id="contact-website"
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                  />
+                </div>
                 {/* Name Input */}
                 <div className="space-y-1 sm:space-y-1.5">
                   <label htmlFor="name" className={`block text-xs sm:text-[13px] italic font-bold tracking-wide ${isDarkMode ? "text-slate-200" : "text-slate-800"}`}>
@@ -801,7 +876,7 @@ export default function ContactSection() {
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   onMouseEnter={() => setHoveredNode("linkedin")}
                   onMouseLeave={() => setHoveredNode(null)}
-                  onClick={() => window.open("https://linkedin.com/in/aniketgavali", "_blank")}
+                  onClick={() => openExternalUrl("https://linkedin.com/in/aniketgavali")}
                   className={`py-1.5 px-2.5 sm:py-2.5 sm:px-4 rounded-full border backdrop-blur-xl shadow-md transition-all duration-300 cursor-pointer flex items-center gap-1.5 sm:gap-2.5 group select-none ${
                     isDarkMode
                       ? "bg-slate-900/80 border-white/30 text-white hover:border-blue-400 hover:shadow-[0_0_20px_rgba(59,130,246,0.5)]"
@@ -830,7 +905,7 @@ export default function ContactSection() {
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   onMouseEnter={() => setHoveredNode("github")}
                   onMouseLeave={() => setHoveredNode(null)}
-                  onClick={() => window.open("https://github.com/aniket-g-3101", "_blank")}
+                  onClick={() => openExternalUrl("https://github.com/aniket-g-3101")}
                   className={`py-1.5 px-2.5 sm:py-2.5 sm:px-4 rounded-full border backdrop-blur-xl shadow-md transition-all duration-300 cursor-pointer flex items-center gap-1.5 sm:gap-2.5 group select-none ${
                     isDarkMode
                       ? "bg-slate-900/80 border-white/30 text-white hover:border-slate-300 hover:shadow-[0_0_20px_rgba(255,255,255,0.4)]"
@@ -863,7 +938,9 @@ export default function ContactSection() {
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   onMouseEnter={() => setHoveredNode("call")}
                   onMouseLeave={() => setHoveredNode(null)}
-                  onClick={() => window.open("tel:+917822050904")}
+                  onClick={() => {
+                    window.location.href = "tel:+917822050904";
+                  }}
                   className={`py-1.5 px-2.5 sm:py-2.5 sm:px-4 rounded-full border backdrop-blur-xl shadow-md transition-all duration-300 cursor-pointer flex items-center gap-1.5 sm:gap-2.5 group select-none ${
                     isDarkMode
                       ? "bg-slate-900/80 border-white/30 text-white hover:border-emerald-400 hover:shadow-[0_0_20px_rgba(16,185,129,0.5)]"
@@ -892,7 +969,7 @@ export default function ContactSection() {
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   onMouseEnter={() => setHoveredNode("location")}
                   onMouseLeave={() => setHoveredNode(null)}
-                  onClick={() => window.open("https://www.google.com/maps/place/Solapur,+Maharashtra/", "_blank")}
+                  onClick={() => openExternalUrl("https://www.google.com/maps/place/Solapur,+Maharashtra/")}
                   className={`py-1.5 px-2.5 sm:py-2.5 sm:px-4 rounded-full border backdrop-blur-xl shadow-md transition-all duration-300 cursor-pointer flex items-center gap-1.5 sm:gap-2.5 group select-none ${
                     isDarkMode
                       ? "bg-slate-900/80 border-white/30 text-white hover:border-rose-400 hover:shadow-[0_0_20px_rgba(244,63,94,0.5)]"

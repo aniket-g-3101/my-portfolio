@@ -197,15 +197,30 @@ export default function AnimatedGradient({
     const vertexShader = gl.createShader(gl.VERTEX_SHADER);
     gl.shaderSource(vertexShader, vertexShaderSource);
     gl.compileShader(vertexShader);
+    if (!gl.getShaderParameter(vertexShader, gl.COMPILE_STATUS)) {
+      gl.deleteShader(vertexShader);
+      return;
+    }
 
     const fragmentShader = gl.createShader(gl.FRAGMENT_SHADER);
     gl.shaderSource(fragmentShader, FRAGMENT_SHADER);
     gl.compileShader(fragmentShader);
+    if (!gl.getShaderParameter(fragmentShader, gl.COMPILE_STATUS)) {
+      gl.deleteShader(vertexShader);
+      gl.deleteShader(fragmentShader);
+      return;
+    }
 
     const program = gl.createProgram();
     gl.attachShader(program, vertexShader);
     gl.attachShader(program, fragmentShader);
     gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      gl.deleteShader(vertexShader);
+      gl.deleteShader(fragmentShader);
+      return;
+    }
     gl.useProgram(program);
 
     const positionBuffer = gl.createBuffer();
@@ -345,6 +360,15 @@ export default function AnimatedGradient({
       frameIdRef.current = requestAnimationFrame(animate);
     };
 
+    const handleContextLost = (event) => {
+      event.preventDefault();
+      isRunning = false;
+      if (frameIdRef.current !== undefined) {
+        cancelAnimationFrame(frameIdRef.current);
+      }
+    };
+    canvas.addEventListener("webglcontextlost", handleContextLost);
+
     frameIdRef.current = requestAnimationFrame(animate);
 
     return () => {
@@ -352,6 +376,7 @@ export default function AnimatedGradient({
       if (frameIdRef.current !== undefined) {
         cancelAnimationFrame(frameIdRef.current);
       }
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       resizeObserver.disconnect();
       gl.deleteProgram(program);
@@ -401,6 +426,10 @@ export default function AnimatedGradient({
 }
 
 function hexToRgba(hex) {
+  if (typeof hex !== "string") {
+    return [0, 0, 0, 1];
+  }
+
   let r = 0,
     g = 0,
     b = 0,
@@ -408,15 +437,15 @@ function hexToRgba(hex) {
 
   if (hex.startsWith("rgba(")) {
     const parts = hex.slice(5, -1).split(",");
-    r = parseInt(parts[0]) / 255;
-    g = parseInt(parts[1]) / 255;
-    b = parseInt(parts[2]) / 255;
+    r = parseInt(parts[0], 10) / 255;
+    g = parseInt(parts[1], 10) / 255;
+    b = parseInt(parts[2], 10) / 255;
     a = parseFloat(parts[3]);
   } else if (hex.startsWith("rgb(")) {
     const parts = hex.slice(4, -1).split(",");
-    r = parseInt(parts[0]) / 255;
-    g = parseInt(parts[1]) / 255;
-    b = parseInt(parts[2]) / 255;
+    r = parseInt(parts[0], 10) / 255;
+    g = parseInt(parts[1], 10) / 255;
+    b = parseInt(parts[2], 10) / 255;
   } else if (hex.startsWith("hsla(") || hex.startsWith("hsl(")) {
     const isHsla = hex.startsWith("hsla(");
     const parts = hex.slice(isHsla ? 5 : 4, -1).split(",");
@@ -441,7 +470,9 @@ function hexToRgba(hex) {
     }
   }
 
-  return [r, g, b, a];
+  return [r, g, b, a].map((v, idx) =>
+    Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : idx === 3 ? 1 : 0
+  );
 }
 
 function hslToRgb(h, s, l) {

@@ -20,6 +20,7 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { getAnimationConfig, getMotionPreferences } from "../../../lib/gsap/animationConfig";
+import { sanitizeExternalUrl } from "../../../utils/security";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -477,9 +478,9 @@ export default function ProjectsSection() {
 
                       {/* HERO SECTION EDITORIAL STYLE BUTTONS (SINGLE ROW NO-WRAP) */}
                       <div className="flex items-center gap-5 sm:gap-6 pt-4 sm:pt-5 flex-nowrap">
-                        {activeProject.liveUrl ? (
+                        {sanitizeExternalUrl(activeProject.liveUrl) ? (
                           <motion.a
-                            href={activeProject.liveUrl}
+                            href={sanitizeExternalUrl(activeProject.liveUrl)}
                             target="_blank"
                             rel="noopener noreferrer"
                             whileHover={{ x: 2 }}
@@ -498,9 +499,9 @@ export default function ProjectsSection() {
                           </motion.a>
                         ) : null}
 
-                        {activeProject.githubUrl && (
+                        {sanitizeExternalUrl(activeProject.githubUrl) && (
                           <motion.a
-                            href={activeProject.githubUrl}
+                            href={sanitizeExternalUrl(activeProject.githubUrl)}
                             target="_blank"
                             rel="noopener noreferrer"
                             whileHover={{ x: 2 }}

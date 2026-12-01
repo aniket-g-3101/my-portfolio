@@ -10,7 +10,17 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.env
+.env.*
+!.env.example
 *.local
+*.pem
+*.key
+*.crt
+
+# Local agent & disabled git metadata
+.agents/
+.git_disabled/
 
 # Editor directories and files
 .vscode/*

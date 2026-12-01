@@ -1,4 +1,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { safeGetStorage, safeSetStorage } from "../utils/security";
+
+const VALID_THEMES = new Set(["dark", "light"]);
+
+function getInitialTheme() {
+  const stored = safeGetStorage("theme");
+  return VALID_THEMES.has(stored) ? stored : "dark";
+}
 
 const ThemeContext = createContext({
   isDarkMode: true,
@@ -8,18 +16,14 @@ const ThemeContext = createContext({
 });
 
 export const ThemeProvider = ({ children }) => {
-  const [theme, setTheme] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("theme") || "dark";
-    }
-    return "dark";
-  });
+  const [theme, setTheme] = useState(getInitialTheme);
 
   useEffect(() => {
+    const safeTheme = VALID_THEMES.has(theme) ? theme : "dark";
     const root = window.document.documentElement;
     const body = window.document.body;
 
-    if (theme === "dark") {
+    if (safeTheme === "dark") {
       root.classList.add("dark");
       root.classList.remove("light");
       body.classList.add("dark");
@@ -31,10 +35,8 @@ export const ThemeProvider = ({ children }) => {
       body.classList.add("light");
     }
 
-    try {
-      localStorage.setItem("theme", theme);
-    } catch (e) {
-      console.warn("Unable to save theme to localStorage", e);
+    if (!safeSetStorage("theme", safeTheme) && import.meta.env.DEV) {
+      console.warn("Unable to save theme to localStorage");
     }
   }, [theme]);
 

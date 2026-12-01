@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Component, useEffect } from 'react'
 import { ThemeProvider, useTheme } from './context/ThemeContext'
 import { LenisContext } from './context/LenisContext'
 import Navbar from './components/Navbar'
@@ -11,6 +11,46 @@ import ProjectsSection from './components/inputs/sections/Projects'
 import ContactSection from './components/inputs/sections/ContactSection'
 import Footer from './components/inputs/sections/Footer'
 import { useLenis } from './hooks/useLenis'
+
+class AppErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false }
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  componentDidCatch(error) {
+    if (import.meta.env.DEV) {
+      console.error('Application render error:', error)
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white p-6 text-center">
+          <div className="space-y-3 max-w-md">
+            <h1 className="text-xl font-bold">Something went wrong</h1>
+            <p className="text-sm text-slate-300">
+              Please reload the page to restore the application.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold cursor-pointer"
+            >
+              Reload Page
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 const MainContent = () => {
   const { isDarkMode } = useTheme();
@@ -53,11 +93,13 @@ const App = () => {
   }, [])
 
   return (
-    <LenisContext.Provider value={lenisRef}>
-      <ThemeProvider>
-        <MainContent />
-      </ThemeProvider>
-    </LenisContext.Provider>
+    <AppErrorBoundary>
+      <LenisContext.Provider value={lenisRef}>
+        <ThemeProvider>
+          <MainContent />
+        </ThemeProvider>
+      </LenisContext.Provider>
+    </AppErrorBoundary>
   )
 }
 
