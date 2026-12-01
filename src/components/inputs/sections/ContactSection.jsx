@@ -32,7 +32,7 @@ const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID?.trim() || ""
 const EMAILJS_TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID?.trim() || "";
 const EMAILJS_PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY?.trim() || "";
 const SUBMIT_COOLDOWN_MS = 60_000;
-const MIN_FORM_FILL_MS = 1_200;
+const MIN_FORM_FILL_MS = 800;
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -273,7 +273,7 @@ export default function ContactSection() {
         EMAILJS_PUBLIC_KEY
       );
 
-      if (result.text === "OK") {
+      if (result.status === 200 || result.text === "OK") {
         const sentAt = Date.now();
         lastSubmitMemoryRef.current = sentAt;
         safeSetStorage("lastContactSubmit", sentAt.toString());
@@ -539,13 +539,13 @@ export default function ContactSection() {
                     pointerEvents: "none",
                   }}
                 >
-                  <label htmlFor="contact-website">Website</label>
+                  <label htmlFor="contact-hp-check">Leave blank</label>
                   <input
-                    id="contact-website"
+                    id="contact-hp-check"
                     type="text"
-                    name="website"
+                    name="_hp_no_fill"
                     tabIndex={-1}
-                    autoComplete="off"
+                    autoComplete="new-password"
                     value={honeypot}
                     onChange={(e) => setHoneypot(e.target.value)}
                   />
