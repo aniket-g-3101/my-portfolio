@@ -7,11 +7,11 @@ import { scrollToSection as lenisScrollTo } from "../hooks/useLenis";
 
 const NAV_ITEMS = ["Home", "About", "Skills", "Certificates", "Work", "Contact"];
 
-// Apple-style critically damped spring
-const APPLE_SPRING = {
+// Soft, controlled overshoot for the active navigation pill.
+const NAV_PILL_SPRING = {
   type: "spring",
-  stiffness: 380,
-  damping: 32,
+  stiffness: 320,
+  damping: 18,
   mass: 0.8,
 };
 
@@ -20,6 +20,64 @@ const TAP_SPRING = {
   stiffness: 450,
   damping: 25,
 };
+
+const ThemeToggleButton = ({ isDarkMode, onToggle, prefersReducedMotion, className }) => (
+  <motion.button
+    whileHover={{ scale: 1.07 }}
+    whileTap={{ scale: 0.88 }}
+    transition={TAP_SPRING}
+    onClick={onToggle}
+    className={`relative overflow-hidden p-2 rounded-full transition-colors duration-300 cursor-pointer border focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none ${className}`}
+    aria-label="Toggle theme"
+  >
+    {/* Expanding tactile halo burst on each theme change */}
+    {!prefersReducedMotion && (
+      <motion.span
+        key={`halo-${isDarkMode ? "dark" : "light"}`}
+        initial={{ scale: 0.3, opacity: 0.65 }}
+        animate={{ scale: 1.85, opacity: 0 }}
+        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 rounded-full ${
+          isDarkMode ? "bg-amber-300/40" : "bg-sky-400/35"
+        }`}
+      />
+    )}
+
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={isDarkMode ? "sun" : "moon"}
+        initial={
+          prefersReducedMotion
+            ? { opacity: 0 }
+            : { rotate: isDarkMode ? -90 : 90, scale: 0.45, opacity: 0 }
+        }
+        animate={
+          prefersReducedMotion
+            ? { opacity: 1 }
+            : { rotate: 0, scale: 1, opacity: 1 }
+        }
+        exit={
+          prefersReducedMotion
+            ? { opacity: 0 }
+            : { rotate: isDarkMode ? 90 : -90, scale: 0.45, opacity: 0 }
+        }
+        transition={
+          prefersReducedMotion
+            ? { duration: 0.12 }
+            : { type: "spring", stiffness: 360, damping: 22 }
+        }
+        className="relative z-10 flex items-center justify-center"
+      >
+        {isDarkMode ? (
+          <Sun size={18} className="stroke-[2.2]" />
+        ) : (
+          <Moon size={18} className="stroke-[2.2]" />
+        )}
+      </motion.div>
+    </AnimatePresence>
+  </motion.button>
+);
 
 const Navbar = () => {
   const { isDarkMode, toggleDarkMode } = useTheme();
@@ -32,6 +90,8 @@ const Navbar = () => {
   const [hoveredItem, setHoveredItem] = useState(null);
 
   const headerRef = useRef(null);
+  const isScrolledRef = useRef(false);
+  const activeSectionRef = useRef("home");
 
   // Lock body scroll when mobile menu is open without affecting header visibility
   useEffect(() => {
@@ -49,6 +109,7 @@ const Navbar = () => {
   useEffect(() => {
     let ticking = false;
     let sectionCache = [];
+    let lastWidth = window.innerWidth;
 
     const updateSectionCache = () => {
       const sections = ["home", "about", "skills", "certificates", "work", "contact"];
@@ -60,20 +121,38 @@ const Navbar = () => {
         .filter(Boolean);
     };
 
+    const handleResize = () => {
+      if (Math.abs(window.innerWidth - lastWidth) >= 2) {
+        lastWidth = window.innerWidth;
+        updateSectionCache();
+      }
+    };
+
     updateSectionCache();
-    window.addEventListener("resize", updateSectionCache);
+    window.addEventListener("resize", handleResize, { passive: true });
+    window.addEventListener("load", updateSectionCache);
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(updateSectionCache);
+    }
 
     const handleScroll = () => {
       if (!ticking) {
         window.requestAnimationFrame(() => {
-          setIsScrolled(window.scrollY > 40);
+          const nextScrolled = window.scrollY > 40;
+          if (nextScrolled !== isScrolledRef.current) {
+            isScrolledRef.current = nextScrolled;
+            setIsScrolled(nextScrolled);
+          }
 
           const scrollPosition = window.scrollY + window.innerHeight * 0.35;
 
           for (let i = sectionCache.length - 1; i >= 0; i--) {
             const { id, top } = sectionCache[i];
             if (scrollPosition >= top - 100) {
-              setActiveSection(id);
+              if (id !== activeSectionRef.current) {
+                activeSectionRef.current = id;
+                setActiveSection(id);
+              }
               break;
             }
           }
@@ -88,7 +167,8 @@ const Navbar = () => {
 
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", updateSectionCache);
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("load", updateSectionCache);
     };
   }, []);
 
@@ -131,22 +211,14 @@ const Navbar = () => {
         >
           {/* Transparent Floating Pill Navbar with Adjusted Shrunk Height */}
           <nav
-            className={`pointer-events-auto w-full rounded-2xl sm:rounded-full border backdrop-blur-xl flex items-center justify-between transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            className={`pointer-events-auto w-full rounded-2xl sm:rounded-full border backdrop-blur-md flex items-center justify-between transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] shadow-lg ${
               isScrolled
-                ? "px-4 sm:px-6 py-2.5 sm:py-3 shadow-xl"
-                : "px-5 sm:px-8 py-3.5 sm:py-4 shadow-lg"
+                ? "px-4 sm:px-6 py-2.5 sm:py-3"
+                : "px-5 sm:px-8 py-3.5 sm:py-4"
             } ${
               isDarkMode
-                ? `bg-slate-950/30 border-white/10 ${
-                    isScrolled
-                      ? "bg-slate-950/60 border-white/15 shadow-[0_12px_35px_rgba(0,0,0,0.5)] shadow-blue-500/10"
-                      : "shadow-[0_8px_30px_rgba(0,0,0,0.25)]"
-                  }`
-                : `bg-white/30 border-gray-200/60 ${
-                    isScrolled
-                      ? "bg-white/70 border-gray-300/80 shadow-[0_10px_30px_rgba(0,0,0,0.08)] shadow-blue-100/30"
-                      : "shadow-[0_8px_25px_rgba(0,0,0,0.04)]"
-                  }`
+                ? "bg-transparent border-slate-800/80"
+                : "bg-transparent border-slate-200/80"
             }`}
           >
             {/* Logo */}
@@ -199,16 +271,16 @@ const Navbar = () => {
                       onClick={() => scrollToSection(item.toLowerCase())}
                       className={`relative rounded-full font-semibold transition-colors duration-300 cursor-pointer focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none ${
                         isScrolled
-                          ? "px-3 sm:px-3.5 py-1.5 text-xs sm:text-[13px] lg:text-sm"
-                          : "px-3 sm:px-4 py-2 text-xs sm:text-[13.5px] lg:text-[14.5px]"
+                          ? "px-3 sm:px-3.5 py-1.5 text-[13px] sm:text-sm lg:text-[15px]"
+                          : "px-3 sm:px-4 py-2 text-[13px] sm:text-[14.5px] lg:text-[15.5px]"
                       } ${
                         isActive
                           ? isDarkMode
                             ? "text-white font-bold"
-                            : "text-blue-700 font-bold"
+                            : "text-blue-800 font-bold"
                           : isDarkMode
                           ? "text-gray-200 hover:text-white"
-                          : "text-slate-800 hover:text-slate-950"
+                          : "text-slate-950 hover:text-blue-900"
                       }`}
                     >
                       <span className="relative z-10">{item}</span>
@@ -222,7 +294,7 @@ const Navbar = () => {
                               ? "bg-gradient-to-r from-blue-500/40 via-indigo-500/40 to-purple-600/40 border border-white/30 shadow-[inset_0_1px_1px_0_rgba(255,255,255,0.4),0_4px_20px_rgba(59,130,246,0.4)]"
                               : "bg-gradient-to-r from-blue-500/25 via-indigo-500/20 to-blue-600/25 border border-blue-400/50 shadow-[inset_0_1px_1px_0_rgba(255,255,255,0.8),0_4px_16px_rgba(37,99,235,0.25)]"
                           }`}
-                          transition={prefersReducedMotion ? { duration: 0.15 } : APPLE_SPRING}
+                          transition={prefersReducedMotion ? { duration: 0.15 } : NAV_PILL_SPRING}
                         />
                       )}
 
@@ -244,56 +316,30 @@ const Navbar = () => {
               })}
 
               {/* Dark Mode Toggle Button */}
-              <motion.button
-                whileHover={{ scale: 1.08 }}
-                whileTap={{ scale: 0.92 }}
-                transition={TAP_SPRING}
-                onClick={toggleDarkMode}
-                className={`ml-3 p-2 rounded-full transition-colors duration-300 cursor-pointer border focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none ${
+              <ThemeToggleButton
+                isDarkMode={isDarkMode}
+                onToggle={toggleDarkMode}
+                prefersReducedMotion={prefersReducedMotion}
+                className={`ml-3 ${
                   isDarkMode
                     ? "bg-gray-800/60 border-white/10 text-amber-300 hover:bg-gray-800 hover:text-amber-200"
                     : "bg-gray-100/70 border-gray-200 text-slate-700 hover:bg-gray-200"
                 }`}
-                aria-label="Toggle theme"
-              >
-                <motion.div
-                  animate={{ rotate: isDarkMode ? 180 : 0 }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0.15 }
-                      : { type: "spring", stiffness: 280, damping: 20 }
-                  }
-                >
-                  {isDarkMode ? <Sun size={18} className="stroke-[2.2]" /> : <Moon size={18} className="stroke-[2.2]" />}
-                </motion.div>
-              </motion.button>
+              />
             </div>
 
             {/* Mobile Buttons */}
             <div className="md:hidden flex items-center space-x-2">
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.93 }}
-                transition={TAP_SPRING}
-                onClick={toggleDarkMode}
-                className={`p-2 rounded-full transition-colors duration-300 border focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none ${
+              <ThemeToggleButton
+                isDarkMode={isDarkMode}
+                onToggle={toggleDarkMode}
+                prefersReducedMotion={prefersReducedMotion}
+                className={
                   isDarkMode
                     ? "bg-gray-800/60 border-white/10 text-amber-300"
                     : "bg-gray-100/70 border-gray-200 text-slate-700"
-                }`}
-                aria-label="Toggle theme"
-              >
-                <motion.div
-                  animate={{ rotate: isDarkMode ? 180 : 0 }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0.15 }
-                      : { type: "spring", stiffness: 280, damping: 20 }
-                  }
-                >
-                  {isDarkMode ? <Sun size={18} className="stroke-[2.2]" /> : <Moon size={18} className="stroke-[2.2]" />}
-                </motion.div>
-              </motion.button>
+                }
+              />
 
               <motion.button
                 whileHover={{ scale: 1.05 }}

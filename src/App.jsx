@@ -58,7 +58,12 @@ const MainContent = () => {
   return (
     <>
       {/* Root-Level Persistent Animated Dynamic WebGL Background */}
-      <div className="fixed inset-0 -z-50 pointer-events-none transition-colors duration-700">
+      <div
+        className={`fixed inset-0 -z-50 pointer-events-none transition-colors duration-700 ${
+          isDarkMode ? 'bg-[#0A0E1A]' : 'bg-[#F8FAFC]'
+        }`}
+        style={{ minHeight: '100lvh' }}
+      >
         <AnimatedGradient
           isDarkMode={isDarkMode}
           noise={{ opacity: isDarkMode ? 0.3 : 0.15, scale: 1 }}

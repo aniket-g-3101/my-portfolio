@@ -167,14 +167,25 @@
 html {
   scroll-behavior: auto !important;
   overflow-x: hidden;
+  overflow-x: clip;
+  min-height: 100%;
   font-family: 'Plus Jakarta Sans', sans-serif;
-  background-color: transparent;
+  background-color: #0A0E1A;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
 }
 
+html.dark {
+  background-color: #0A0E1A;
+}
+
+html.light {
+  background-color: #F8FAFC;
+}
+
 body {
   overflow-x: hidden;
+  overflow-x: clip;
   position: relative;
   min-height: 100%;
   background-color: transparent;
@@ -193,7 +204,29 @@ body {
 [class*="backdrop-blur"] {
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  transform: translateZ(0);
+}
+
+/* ── Signature Origin-Anchored View Transition Theme Reveal ── */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* Freeze CSS color transitions during synchronous View Transition snapshot capture
+   so the incoming GPU layer renders crisp target theme colors immediately */
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition: none !important;
 }
 
 /* ── Hardware-Accelerated Micro-Interactions ── */

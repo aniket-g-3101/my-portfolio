@@ -39,6 +39,7 @@ export default function ProjectsSection() {
 
   const sectionRef = useRef(null);
   const listContainerRef = useRef(null);
+  const hasPreloadedRef = useRef(false);
 
   /* Current Active Project Data */
   const activeProject = useMemo(() => {
@@ -49,14 +50,33 @@ export default function ProjectsSection() {
     };
   }, [activeIdx]);
 
-  // Preload all project images in memory on mount for instantaneous switching
+  // Lazily preload project images when section approaches viewport
   useEffect(() => {
-    PROJECTS.forEach((proj) => {
-      if (proj.image) {
-        const img = new Image();
-        img.src = proj.image;
-      }
-    });
+    const el = sectionRef.current;
+    if (!el) return;
+
+    const preloadImages = () => {
+      if (hasPreloadedRef.current) return;
+      hasPreloadedRef.current = true;
+      PROJECTS.forEach((proj) => {
+        if (proj.image) {
+          const img = new Image();
+          img.src = proj.image;
+        }
+      });
+    };
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          preloadImages();
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "500px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   // Track viewport visibility to pause auto-cycle when offscreen
@@ -79,7 +99,9 @@ export default function ProjectsSection() {
     if (!isAutoPlay || !isInView) return;
 
     const timer = setInterval(() => {
-      setActiveIdx((prev) => (prev + 1) % PROJECTS.length);
+      if (!document.hidden) {
+        setActiveIdx((prev) => (prev + 1) % PROJECTS.length);
+      }
     }, 3500);
 
     return () => clearInterval(timer);
@@ -161,18 +183,18 @@ export default function ProjectsSection() {
           { clipPath: "inset(0 0% 0 0)", xPercent: 0, opacity: 1, duration: config.duration.section, ease: "power3.out" },
           "-=0.15"
         )
-        // 4. Project cards — cascading rise with soft depth blur
+        // 4. Project cards — cascading rise without expensive per-card CSS blur passes
         .fromTo(
           ".project-list-card",
-          { opacity: 0, x: isMobile ? 0 : -14, y: isMobile ? 12 : 20, filter: isMobile ? "none" : "blur(4px)" },
+          { opacity: 0, x: isMobile ? 0 : -14, y: isMobile ? 12 : 20 },
           {
             opacity: 1,
             x: 0,
             y: 0,
-            filter: "blur(0px)",
             duration: config.duration.medium,
-            stagger: isMobile ? 0.03 : 0.05,
+            stagger: isMobile ? 0.03 : 0.045,
             ease: "power3.out",
+            clearProps: "transform",
           },
           "-=0.35"
         )
@@ -311,7 +333,6 @@ export default function ProjectsSection() {
                     whileHover={{ scale: 1.015, y: -2 }}
                     whileTap={{ scale: 0.98 }}
                     transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                    style={{ willChange: "transform" }}
                     onClick={() => {
                       setActiveIdx(idx);
                       setIsAutoPlay(false);

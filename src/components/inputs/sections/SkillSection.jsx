@@ -181,12 +181,14 @@ export default function SkillsSection() {
     if (!isAutoPlay || !isInView) return;
 
     const timer = setInterval(() => {
-      setActiveStageId((prev) => {
-        const idx = WORKFLOW_STAGES.findIndex((s) => s.id === prev);
-        const nextIdx = (idx + 1) % WORKFLOW_STAGES.length;
-        return WORKFLOW_STAGES[nextIdx].id;
-      });
-      setHoveredTool(null);
+      if (!document.hidden) {
+        setActiveStageId((prev) => {
+          const idx = WORKFLOW_STAGES.findIndex((s) => s.id === prev);
+          const nextIdx = (idx + 1) % WORKFLOW_STAGES.length;
+          return WORKFLOW_STAGES[nextIdx].id;
+        });
+        setHoveredTool(null);
+      }
     }, 3500);
 
     return () => clearInterval(timer);

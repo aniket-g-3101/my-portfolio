@@ -7,6 +7,7 @@ import { getMotionPreferences } from '../lib/gsap/animationConfig';
 // Register GSAP ScrollTrigger plugin safely once
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
+  ScrollTrigger.config({ ignoreMobileResize: true });
 }
 
 /**
@@ -52,7 +53,7 @@ export function useLenis() {
 
     // 2. Drive Lenis through GSAP ticker (Zero duplicate RAF loops)
     const updateTicker = (time) => {
-      if (lenisRef.current) {
+      if (lenisRef.current && !document.hidden) {
         lenisRef.current.raf(time * 1000);
       }
     };
@@ -69,7 +70,7 @@ export function useLenis() {
       });
     }
 
-    // 4. Handle window load & resize for crisp ScrollTrigger alignment
+    // 4. Handle window load & meaningful resize for crisp ScrollTrigger alignment
     const handleWindowLoad = () => {
       if (isMounted) {
         ScrollTrigger.refresh();
@@ -77,9 +78,23 @@ export function useLenis() {
     };
     window.addEventListener('load', handleWindowLoad);
 
-    // Debounced resize refresh so ScrollTrigger stays pixel-aligned while resizing
+    let lastWindowWidth = window.innerWidth;
+    let lastWindowHeight = window.innerHeight;
     let resizeTimer = null;
     const handleResize = () => {
+      const nextWidth = window.innerWidth;
+      const nextHeight = window.innerHeight;
+      const widthChanged = Math.abs(nextWidth - lastWindowWidth) >= 2;
+      const heightChanged = Math.abs(nextHeight - lastWindowHeight);
+
+      // Ignore mobile browser toolbar show/hide height changes during vertical scroll
+      if (!widthChanged && nextWidth < 768 && heightChanged < 160) {
+        return;
+      }
+
+      lastWindowWidth = nextWidth;
+      lastWindowHeight = nextHeight;
+
       if (resizeTimer) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         if (isMounted) {
@@ -87,7 +102,7 @@ export function useLenis() {
         }
       }, 150);
     };
-    window.addEventListener('resize', handleResize);
+    window.addEventListener('resize', handleResize, { passive: true });
 
     // Cleanup on unmount (Strict Mode Safe)
     return () => {

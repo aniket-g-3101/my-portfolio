@@ -252,12 +252,14 @@ export default function AboutSection() {
     if (!isAutoPlay || !isInView) return;
 
     const timer = setInterval(() => {
-      setActiveChapter((prev) => {
-        const playableItems = CHAPTER_ITEMS.filter((i) => i.id);
-        const currentIdx = playableItems.findIndex((i) => i.id === prev);
-        const nextIdx = (currentIdx + 1) % playableItems.length;
-        return playableItems[nextIdx].id;
-      });
+      if (!document.hidden) {
+        setActiveChapter((prev) => {
+          const playableItems = CHAPTER_ITEMS.filter((i) => i.id);
+          const currentIdx = playableItems.findIndex((i) => i.id === prev);
+          const nextIdx = (currentIdx + 1) % playableItems.length;
+          return playableItems[nextIdx].id;
+        });
+      }
     }, 3000);
 
     return () => clearInterval(timer);
@@ -271,7 +273,9 @@ export default function AboutSection() {
     if (!isDesktop) return;
 
     const timer = setInterval(() => {
-      setActiveJourneyIdx((prev) => (prev + 1) % JOURNEY_STEPS.length);
+      if (!document.hidden) {
+        setActiveJourneyIdx((prev) => (prev + 1) % JOURNEY_STEPS.length);
+      }
     }, 4500);
 
     return () => clearInterval(timer);
@@ -485,7 +489,7 @@ export default function AboutSection() {
                   {/* PORTRAIT CARD */}
                   <div className="md:col-span-5 flex justify-center">
                     <motion.div
-                      animate={{ y: [0, -6, 0] }}
+                      animate={isInView && !prefersReducedMotion ? { y: [0, -6, 0] } : false}
                       transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
                       whileHover={{ scale: 1.02 }}
                       className="relative max-w-[240px] xs:max-w-[270px] sm:max-w-[290px] lg:max-w-[310px] w-full"

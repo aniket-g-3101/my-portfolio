@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowUpRight,
@@ -31,6 +31,15 @@ if (typeof window !== "undefined") {
 function AnimatedGlobe({ isDarkMode }) {
   const canvasRef = useRef(null);
   const mouseRef = useRef({ x: 0, y: 0, targetX: 0, targetY: 0, isHovered: false });
+  const isDarkModeRef = useRef(isDarkMode);
+  const rebuildGradientsRef = useRef(null);
+  const drawFrameRef = useRef(null);
+
+  useLayoutEffect(() => {
+    isDarkModeRef.current = isDarkMode;
+    rebuildGradientsRef.current?.();
+    drawFrameRef.current?.(false);
+  }, [isDarkMode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -39,24 +48,101 @@ function AnimatedGlobe({ isDarkMode }) {
     let animationFrameId;
 
     const parent = canvas.parentElement;
+    const isReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const isMobile = window.innerWidth < 768;
-    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.2 : 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.15 : 1.5);
 
     let width = (canvas.width = Math.floor((canvas.offsetWidth || 320) * dpr));
     let height = (canvas.height = Math.floor((canvas.offsetHeight || 320) * dpr));
 
+    // Cache gradients so we do not re-allocate 3 CanvasGradient objects every frame
+    let cachedGlowGrad = null;
+    let cachedRimGrad = null;
+    let cachedPathGrad = null;
+    let cx = width * 0.5;
+    let cy = height * 0.52;
+    let currentRadius = Math.min(width, height) * 0.38;
+
+    const rebuildGradients = () => {
+      const dark = isDarkModeRef.current;
+      cx = width * 0.5;
+      cy = height * 0.52;
+      currentRadius = Math.min(width, height) * 0.38;
+
+      const glowGrad = ctx.createRadialGradient(
+        cx,
+        cy,
+        currentRadius * 0.2,
+        cx,
+        cy,
+        currentRadius * 1.55
+      );
+      if (dark) {
+        glowGrad.addColorStop(0, "rgba(6, 182, 212, 0.28)");
+        glowGrad.addColorStop(0.5, "rgba(56, 189, 248, 0.16)");
+        glowGrad.addColorStop(0.8, "rgba(59, 130, 246, 0.06)");
+        glowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      } else {
+        glowGrad.addColorStop(0, "rgba(6, 182, 212, 0.35)");
+        glowGrad.addColorStop(0.45, "rgba(14, 165, 233, 0.22)");
+        glowGrad.addColorStop(0.8, "rgba(2, 132, 199, 0.08)");
+        glowGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      }
+      cachedGlowGrad = glowGrad;
+
+      const rimGrad = ctx.createRadialGradient(
+        cx,
+        cy - currentRadius * 0.2,
+        currentRadius * 0.85,
+        cx,
+        cy,
+        currentRadius * 1.08
+      );
+      if (dark) {
+        rimGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
+        rimGrad.addColorStop(0.88, "rgba(6, 182, 212, 0.20)");
+        rimGrad.addColorStop(0.98, "rgba(56, 189, 248, 0.40)");
+        rimGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      } else {
+        rimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+        rimGrad.addColorStop(0.85, "rgba(6, 182, 212, 0.35)");
+        rimGrad.addColorStop(0.96, "rgba(2, 132, 199, 0.60)");
+        rimGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      }
+      cachedRimGrad = rimGrad;
+
+      const flightRadiusX = currentRadius * 1.25;
+      const pathGrad = ctx.createLinearGradient(-flightRadiusX, 0, flightRadiusX, 0);
+      if (dark) {
+        pathGrad.addColorStop(0, "rgba(6, 182, 212, 0.05)");
+        pathGrad.addColorStop(0.5, "rgba(56, 189, 248, 0.50)");
+        pathGrad.addColorStop(0.85, "rgba(6, 182, 212, 0.90)");
+        pathGrad.addColorStop(1, "rgba(255, 255, 255, 0.95)");
+      } else {
+        pathGrad.addColorStop(0, "rgba(2, 132, 199, 0.15)");
+        pathGrad.addColorStop(0.5, "rgba(14, 165, 233, 0.65)");
+        pathGrad.addColorStop(0.85, "rgba(2, 132, 199, 0.95)");
+        pathGrad.addColorStop(1, "rgba(30, 58, 138, 1.0)");
+      }
+      cachedPathGrad = pathGrad;
+    };
+
+    rebuildGradientsRef.current = rebuildGradients;
+    rebuildGradients();
+
     const handleResize = () => {
       if (!canvas) return;
-      const currentDpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.2 : 1.5);
+      const currentDpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.15 : 1.5);
       const newWidth = Math.floor((canvas.offsetWidth || 320) * currentDpr);
       const newHeight = Math.floor((canvas.offsetHeight || 320) * currentDpr);
       if (Math.abs(newWidth - width) > 15 || Math.abs(newHeight - height) > 15) {
         width = canvas.width = newWidth;
         height = canvas.height = newHeight;
+        rebuildGradients();
       }
     };
 
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", handleResize, { passive: true });
 
     // Track mouse on canvas parent
     const handleMouseMove = (e) => {
@@ -119,10 +205,14 @@ function AnimatedGlobe({ isDarkMode }) {
     let time = 0;
     let isVisible = false;
 
-    const render = () => {
-      if (!isVisible) return;
-      time += 0.018;
-      rotationY += 0.0035;
+    const projectedDots = dots.map((dot) => ({ px: 0, py: 0, z2: 0, scale: 1, dot }));
+
+    const drawFrame = (advance = true) => {
+      const dark = isDarkModeRef.current;
+      if (advance && !isReducedMotion) {
+        time += 0.018;
+        rotationY += 0.0035;
+      }
 
       // Smooth mouse lerp
       mouseRef.current.x += (mouseRef.current.targetX - mouseRef.current.x) * 0.05;
@@ -133,60 +223,14 @@ function AnimatedGlobe({ isDarkMode }) {
 
       ctx.clearRect(0, 0, width, height);
 
-      // Globe Center Coordinate
-      const cx = width * 0.5;
-      const cy = height * 0.52;
-      const currentRadius = Math.min(width, height) * 0.38;
-
-      // 1. Atmosphere Radial Glow Behind Globe (Pure Electric Cyan / Sky Glow - Zero Purple)
-      const glowGrad = ctx.createRadialGradient(
-        cx,
-        cy,
-        currentRadius * 0.2,
-        cx,
-        cy,
-        currentRadius * 1.55
-      );
-      if (isDarkMode) {
-        glowGrad.addColorStop(0, "rgba(6, 182, 212, 0.28)");
-        glowGrad.addColorStop(0.5, "rgba(56, 189, 248, 0.16)");
-        glowGrad.addColorStop(0.8, "rgba(59, 130, 246, 0.06)");
-        glowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-      } else {
-        // Pure Crystal Cyan & Deep Sky Blue (Clean, Natural, Non-AI)
-        glowGrad.addColorStop(0, "rgba(6, 182, 212, 0.35)");
-        glowGrad.addColorStop(0.45, "rgba(14, 165, 233, 0.22)");
-        glowGrad.addColorStop(0.8, "rgba(2, 132, 199, 0.08)");
-        glowGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
-      }
-
-      ctx.fillStyle = glowGrad;
+      // 1. Atmosphere Radial Glow Behind Globe (cached gradient)
+      ctx.fillStyle = cachedGlowGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, currentRadius * 1.55, 0, Math.PI * 2);
       ctx.fill();
 
-      // 2. Globe Edge Rim Atmosphere Curve (Pure Cyan / Azure - Zero Purple)
-      const rimGrad = ctx.createRadialGradient(
-        cx,
-        cy - currentRadius * 0.2,
-        currentRadius * 0.85,
-        cx,
-        cy,
-        currentRadius * 1.08
-      );
-      if (isDarkMode) {
-        rimGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
-        rimGrad.addColorStop(0.88, "rgba(6, 182, 212, 0.20)");
-        rimGrad.addColorStop(0.98, "rgba(56, 189, 248, 0.40)");
-        rimGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-      } else {
-        rimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
-        rimGrad.addColorStop(0.85, "rgba(6, 182, 212, 0.35)");
-        rimGrad.addColorStop(0.96, "rgba(2, 132, 199, 0.60)");
-        rimGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
-      }
-
-      ctx.fillStyle = rimGrad;
+      // 2. Globe Edge Rim Atmosphere Curve (cached gradient)
+      ctx.fillStyle = cachedRimGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, currentRadius * 1.08, 0, Math.PI * 2);
       ctx.fill();
@@ -197,85 +241,73 @@ function AnimatedGlobe({ isDarkMode }) {
       const cosX = Math.cos(currentRotX);
       const sinX = Math.sin(currentRotX);
 
-      // Sort by Z for proper depth rendering
-      const projectedDots = [];
-
       for (let i = 0; i < dots.length; i++) {
         const dot = dots[i];
+        const x1 = dot.x * cosY - dot.z * sinY;
+        const z1 = dot.z * cosY + dot.x * sinY;
+        const y2 = dot.y * cosX - z1 * sinX;
+        const z2 = z1 * cosX + dot.y * sinX;
 
-        // 3D Rotation Math
-        let x1 = dot.x * cosY - dot.z * sinY;
-        let z1 = dot.z * cosY + dot.x * sinY;
-
-        let y2 = dot.y * cosX - z1 * sinX;
-        let z2 = z1 * cosX + dot.y * sinX;
-
-        // Perspective scale
-        const scale = (z2 + 2) / 3;
-        const px = cx + x1 * currentRadius;
-        const py = cy + y2 * currentRadius;
-
-        projectedDots.push({
-          px,
-          py,
-          z2,
-          scale,
-          dot,
-        });
+        const entry = projectedDots[i];
+        entry.px = cx + x1 * currentRadius;
+        entry.py = cy + y2 * currentRadius;
+        entry.z2 = z2;
+        entry.scale = (z2 + 2) / 3;
+        entry.dot = dot;
       }
 
       projectedDots.sort((a, b) => a.z2 - b.z2);
 
-      // Draw dots
-      projectedDots.forEach(({ px, py, z2, scale, dot }) => {
+      // Draw dots using fast concentric glow halos instead of slow per-dot shadowBlur
+      for (let i = 0; i < projectedDots.length; i++) {
+        const { px, py, z2, scale, dot } = projectedDots[i];
         const alpha = Math.max(0.12, (z2 + 1) / 2);
         const pulse = Math.sin(time * dot.pulseSpeed * 60 + dot.basePulse);
         const dotSize = Math.max(0.7, (1.3 + pulse * 0.4) * scale);
 
         if (dot.isDataPoint && z2 > -0.2) {
-          // Glowing Illuminated Data Node (Pure Cyan)
           const dataGlow = (Math.sin(time * 3 + dot.dataPulse) + 1) / 2;
 
-          if (isDarkMode) {
-            ctx.fillStyle = `rgba(6, 182, 212, ${0.4 + dataGlow * 0.6})`;
-            ctx.shadowColor = "#06b6d4";
-            ctx.shadowBlur = 12 * scale;
-          } else {
-            ctx.fillStyle = `rgba(2, 132, 199, ${0.8 + dataGlow * 0.2})`;
-            ctx.shadowColor = "#0284c7";
-            ctx.shadowBlur = 12 * scale;
-          }
+          // Soft outer halo (replaces expensive CPU shadowBlur)
+          ctx.fillStyle = dark
+            ? `rgba(6, 182, 212, ${0.14 + dataGlow * 0.16})`
+            : `rgba(2, 132, 199, ${0.18 + dataGlow * 0.14})`;
+          ctx.beginPath();
+          ctx.arc(px, py, dotSize * 4.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = dark
+            ? `rgba(6, 182, 212, ${0.4 + dataGlow * 0.6})`
+            : `rgba(2, 132, 199, ${0.8 + dataGlow * 0.2})`;
           ctx.beginPath();
           ctx.arc(px, py, dotSize * 2.2, 0, Math.PI * 2);
           ctx.fill();
-          ctx.shadowBlur = 0; // reset
 
-          // Vertical data light pillar if assigned (Pure Cyan & Cobalt Blue)
           if (dot.pillarHeight > 0 && z2 > 0.1) {
             const pillarLength = dot.pillarHeight * currentRadius * (0.8 + dataGlow * 0.4);
             const topY = py - pillarLength;
 
-            ctx.strokeStyle = isDarkMode
+            ctx.strokeStyle = dark
               ? `rgba(6, 182, 212, ${0.35 + dataGlow * 0.5})`
               : `rgba(2, 132, 199, ${0.6 + dataGlow * 0.4})`;
-            ctx.lineWidth = (isDarkMode ? 1.2 : 1.8) * scale;
+            ctx.lineWidth = (dark ? 1.2 : 1.8) * scale;
             ctx.beginPath();
             ctx.moveTo(px, py);
             ctx.lineTo(px, topY);
             ctx.stroke();
 
-            // Top beacon pin
-            ctx.fillStyle = isDarkMode ? "#ffffff" : "#0284c7";
-            ctx.shadowColor = isDarkMode ? "#06b6d4" : "#0284c7";
-            ctx.shadowBlur = 8;
+            ctx.fillStyle = dark ? "rgba(6, 182, 212, 0.25)" : "rgba(2, 132, 199, 0.22)";
             ctx.beginPath();
-            ctx.arc(px, topY, (isDarkMode ? 1.8 : 2.4) * scale, 0, Math.PI * 2);
+            ctx.arc(px, topY, (dark ? 3.8 : 4.4) * scale, 0, Math.PI * 2);
             ctx.fill();
-            ctx.shadowBlur = 0;
+
+            ctx.fillStyle = dark ? "#ffffff" : "#0284c7";
+            ctx.beginPath();
+            ctx.arc(px, topY, (dark ? 1.8 : 2.4) * scale, 0, Math.PI * 2);
+            ctx.fill();
           }
         } else {
-          // Standard sphere matrix dot (Pure Electric Cyan in Dark / High-Contrast Cobalt in Light)
-          if (isDarkMode) {
+          if (dark) {
             const r = 6 + Math.floor(scale * 50);
             const g = 182 + Math.floor(scale * 40);
             const b = 212 + Math.floor(scale * 30);
@@ -285,113 +317,90 @@ function AnimatedGlobe({ isDarkMode }) {
             const g = 110 + Math.floor(scale * 30);
             const b = 210;
             ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.max(0.4, alpha * 0.95)})`;
-            ctx.shadowColor = "#38bdf8";
-            ctx.shadowBlur = scale > 0.6 ? 3 : 0;
           }
           ctx.beginPath();
-          ctx.arc(px, py, isDarkMode ? dotSize : dotSize * 1.2, 0, Math.PI * 2);
+          ctx.arc(px, py, dark ? dotSize : dotSize * 1.2, 0, Math.PI * 2);
           ctx.fill();
-          ctx.shadowBlur = 0;
         }
-      });
+      }
 
       // 4. Render Ambient Floating Space Particles (Cyan / Blue)
-      floatingParticles.forEach((p) => {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.z += p.vz;
+      for (let i = 0; i < floatingParticles.length; i++) {
+        const p = floatingParticles[i];
+        if (advance && !isReducedMotion) {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.z += p.vz;
 
-        if (p.x > 1.2) p.x = -1.2;
-        if (p.x < -1.2) p.x = 1.2;
-        if (p.y > 1.2) p.y = -1.2;
-        if (p.y < -1.2) p.y = 1.2;
+          if (p.x > 1.2) p.x = -1.2;
+          if (p.x < -1.2) p.x = 1.2;
+          if (p.y > 1.2) p.y = -1.2;
+          if (p.y < -1.2) p.y = 1.2;
+        }
 
         const xPos = cx + p.x * currentRadius * 1.25;
         const yPos = cy + p.y * currentRadius * 1.25;
 
-        const distFromCenter = Math.sqrt((xPos - cx) ** 2 + (yPos - cy) ** 2);
-        if (distFromCenter < currentRadius * 1.6) {
-          ctx.fillStyle = isDarkMode
+        const distSq = (xPos - cx) * (xPos - cx) + (yPos - cy) * (yPos - cy);
+        const maxDist = currentRadius * 1.6;
+        if (distSq < maxDist * maxDist) {
+          ctx.fillStyle = dark
             ? `rgba(56, 189, 248, ${p.alpha * 0.5})`
             : `rgba(2, 132, 199, ${Math.max(0.35, p.alpha * 0.8)})`;
           ctx.beginPath();
           ctx.arc(xPos, yPos, p.size * 0.8, 0, Math.PI * 2);
           ctx.fill();
         }
-      });
+      }
 
       // 5. Draw Glowing Elliptical Flight Path & Animated Paper Plane (Cyan & Sky Blue)
       ctx.save();
       const flightCenterY = cy - currentRadius * 0.32;
       const flightRadiusX = currentRadius * 1.25;
       const flightRadiusY = currentRadius * 0.46;
-      const flightTilt = -0.32; // tilted trajectory
+      const flightTilt = -0.32;
 
       ctx.translate(cx, flightCenterY);
       ctx.rotate(flightTilt);
 
-      // Gradient glowing dotted flight trajectory (Zero Purple)
-      const pathGrad = ctx.createLinearGradient(-flightRadiusX, 0, flightRadiusX, 0);
-      if (isDarkMode) {
-        pathGrad.addColorStop(0, "rgba(6, 182, 212, 0.05)");
-        pathGrad.addColorStop(0.5, "rgba(56, 189, 248, 0.50)");
-        pathGrad.addColorStop(0.85, "rgba(6, 182, 212, 0.90)");
-        pathGrad.addColorStop(1, "rgba(255, 255, 255, 0.95)");
-      } else {
-        pathGrad.addColorStop(0, "rgba(2, 132, 199, 0.15)");
-        pathGrad.addColorStop(0.5, "rgba(14, 165, 233, 0.65)");
-        pathGrad.addColorStop(0.85, "rgba(2, 132, 199, 0.95)");
-        pathGrad.addColorStop(1, "rgba(30, 58, 138, 1.0)");
-      }
-
-      ctx.strokeStyle = pathGrad;
-      ctx.lineWidth = isDarkMode ? 1.6 : 2.2;
+      ctx.strokeStyle = cachedPathGrad;
+      ctx.lineWidth = dark ? 1.6 : 2.2;
       ctx.setLineDash([4, 6]);
       ctx.beginPath();
       ctx.ellipse(0, 0, flightRadiusX, flightRadiusY, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]); // reset
+      ctx.setLineDash([]);
 
-      // Animated Flight Particle Trail & Paper Plane Position
       const planeAngle = (time * 0.35) % (Math.PI * 2);
       const planeX = Math.cos(planeAngle) * flightRadiusX;
       const planeY = Math.sin(planeAngle) * flightRadiusY;
 
-      // Draw luminous trail behind plane
       for (let t = 1; t <= 12; t++) {
         const trailAngle = planeAngle - t * 0.035;
         const tx = Math.cos(trailAngle) * flightRadiusX;
         const ty = Math.sin(trailAngle) * flightRadiusY;
-        const trailAlpha = (1 - t / 12) * (isDarkMode ? 0.7 : 0.85);
-        ctx.fillStyle = isDarkMode ? `rgba(6, 182, 212, ${trailAlpha})` : `rgba(2, 132, 199, ${trailAlpha})`;
-        ctx.shadowColor = isDarkMode ? "#06b6d4" : "#0284c7";
-        ctx.shadowBlur = 6;
+        const trailAlpha = (1 - t / 12) * (dark ? 0.7 : 0.85);
+        ctx.fillStyle = dark ? `rgba(6, 182, 212, ${trailAlpha})` : `rgba(2, 132, 199, ${trailAlpha})`;
         ctx.beginPath();
         ctx.arc(tx, ty, (1 - t / 15) * 2.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.shadowBlur = 0;
       }
 
-      // Draw Origami Paper Plane (Electric Cyan & Crisp Azure)
       ctx.save();
       ctx.translate(planeX, planeY);
 
-      // Tangent angle for plane orientation along ellipse
       const tangentAngle = Math.atan2(
         Math.cos(planeAngle) * flightRadiusY,
         -Math.sin(planeAngle) * flightRadiusX
       );
       ctx.rotate(tangentAngle);
 
-      // Neon Origami Paper Plane Drawing
       const planeScale = 1.35;
-      ctx.shadowColor = isDarkMode ? "#06b6d4" : "#0284c7";
-      ctx.shadowBlur = isDarkMode ? 12 : 8;
 
       // Plane Wing 1
-      ctx.fillStyle = isDarkMode ? "rgba(6, 182, 212, 0.25)" : "rgba(2, 132, 199, 0.4)";
-      ctx.strokeStyle = isDarkMode ? "#06b6d4" : "#0284c7";
-      ctx.lineWidth = isDarkMode ? 1.5 : 2;
+      ctx.fillStyle = dark ? "rgba(6, 182, 212, 0.25)" : "rgba(2, 132, 199, 0.4)";
+      ctx.strokeStyle = dark ? "#06b6d4" : "#0284c7";
+      ctx.lineWidth = dark ? 1.5 : 2;
       ctx.beginPath();
       ctx.moveTo(14 * planeScale, 0);
       ctx.lineTo(-12 * planeScale, -10 * planeScale);
@@ -401,8 +410,8 @@ function AnimatedGlobe({ isDarkMode }) {
       ctx.stroke();
 
       // Plane Wing 2
-      ctx.fillStyle = isDarkMode ? "rgba(56, 189, 248, 0.35)" : "rgba(14, 165, 233, 0.45)";
-      ctx.strokeStyle = isDarkMode ? "#38bdf8" : "#0284c7";
+      ctx.fillStyle = dark ? "rgba(56, 189, 248, 0.35)" : "rgba(14, 165, 233, 0.45)";
+      ctx.strokeStyle = dark ? "#38bdf8" : "#0284c7";
       ctx.beginPath();
       ctx.moveTo(14 * planeScale, 0);
       ctx.lineTo(-12 * planeScale, 10 * planeScale);
@@ -412,17 +421,25 @@ function AnimatedGlobe({ isDarkMode }) {
       ctx.stroke();
 
       // Plane Center Fold Ridge
-      ctx.strokeStyle = isDarkMode ? "#ffffff" : "#1e3a8a";
-      ctx.lineWidth = isDarkMode ? 1.5 : 2;
+      ctx.strokeStyle = dark ? "#ffffff" : "#1e3a8a";
+      ctx.lineWidth = dark ? 1.5 : 2;
       ctx.beginPath();
       ctx.moveTo(14 * planeScale, 0);
       ctx.lineTo(-10 * planeScale, 0);
       ctx.stroke();
 
-      ctx.restore(); // restore plane rotation
-      ctx.restore(); // restore flight center
+      ctx.restore();
+      ctx.restore();
+    };
 
-      animationFrameId = requestAnimationFrame(render);
+    drawFrameRef.current = drawFrame;
+
+    const render = () => {
+      if (!isVisible) return;
+      drawFrame(true);
+      if (!isReducedMotion) {
+        animationFrameId = requestAnimationFrame(render);
+      }
     };
 
     const handleVisibilityChange = () => {
@@ -460,6 +477,8 @@ function AnimatedGlobe({ isDarkMode }) {
 
     return () => {
       isVisible = false;
+      rebuildGradientsRef.current = null;
+      drawFrameRef.current = null;
       window.removeEventListener("resize", handleResize);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (parent) {
@@ -469,7 +488,7 @@ function AnimatedGlobe({ isDarkMode }) {
       }
       cancelAnimationFrame(animationFrameId);
     };
-  }, [isDarkMode]);
+  }, []);
 
   return (
     <div className="relative w-full h-full min-h-[160px] sm:min-h-[280px] lg:min-h-[360px] flex items-center justify-center pointer-events-auto">
@@ -491,10 +510,14 @@ export default function FooterSection() {
   const [copiedEmail, setCopiedEmail] = useState(false);
   const footerRef = useRef(null);
 
-  const handleCopyEmail = () => {
-    navigator.clipboard.writeText("aniket.g.dev@gmail.com");
-    setCopiedEmail(true);
-    setTimeout(() => setCopiedEmail(false), 2500);
+  const handleCopyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText("aniket.g.dev@gmail.com");
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 2500);
+    } catch {
+      // Ignore clipboard permission denials in restricted browser contexts
+    }
   };
 
   const scrollToTop = () => {

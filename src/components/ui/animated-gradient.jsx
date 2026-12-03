@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useMemo, useState } from "react";
+import { useRef, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 const PatternShapes = {
   Checks: 0,
@@ -138,6 +138,7 @@ export default function AnimatedGradient({
   const currentColorsRef = useRef(null);
 
   const [isMounted, setIsMounted] = useState(false);
+  const [contextVersion, setContextVersion] = useState(0);
 
   useEffect(() => {
     setIsMounted(true);
@@ -145,35 +146,58 @@ export default function AnimatedGradient({
   }, []);
 
   const params = useMemo(() => {
-    if (config?.preset === "custom") {
-      return {
-        color1: config.color1,
-        color2: config.color2,
-        color3: config.color3,
-        rotation: config.rotation ?? 0,
-        proportion: config.proportion ?? 35,
-        scale: config.scale ?? 1,
-        speed: config.speed ?? 25,
-        distortion: config.distortion ?? 12,
-        swirl: config.swirl ?? 80,
-        swirlIterations: config.swirlIterations ?? 10,
-        softness: config.softness ?? 100,
-        offset: config.offset ?? 0,
-        shape: config.shape ?? "Checks",
-        shapeSize: config.shapeSize ?? 10,
-      };
-    }
-    const presetName = config?.preset || (isDarkMode ? "Prism" : "PrismLight");
-    const preset = presets[presetName] || (isDarkMode ? presets.Prism : presets.PrismLight);
+    const resolved =
+      config?.preset === "custom"
+        ? {
+            color1: config.color1,
+            color2: config.color2,
+            color3: config.color3,
+            rotation: config.rotation ?? 0,
+            proportion: config.proportion ?? 35,
+            scale: config.scale ?? 1,
+            speed: config.speed ?? 25,
+            distortion: config.distortion ?? 12,
+            swirl: config.swirl ?? 80,
+            swirlIterations: config.swirlIterations ?? 10,
+            softness: config.softness ?? 100,
+            offset: config.offset ?? 0,
+            shape: config.shape ?? "Checks",
+            shapeSize: config.shapeSize ?? 10,
+          }
+        : (() => {
+            const presetName = config?.preset || (isDarkMode ? "Prism" : "PrismLight");
+            const preset = presets[presetName] || (isDarkMode ? presets.Prism : presets.PrismLight);
+            return {
+              ...preset,
+              speed: config?.speed ?? preset.speed,
+            };
+          })();
+
     return {
-      ...preset,
-      speed: config?.speed ?? preset.speed,
+      ...resolved,
+      rgba1: hexToRgba(resolved.color1),
+      rgba2: hexToRgba(resolved.color2),
+      rgba3: hexToRgba(resolved.color3),
     };
   }, [config, isDarkMode]);
 
   const paramsRef = useRef(params);
-  useEffect(() => {
+  const drawFrameRef = useRef(null);
+
+  useLayoutEffect(() => {
     paramsRef.current = params;
+    // Snap WebGL colors synchronously when a View Transition captures the new theme
+    if (
+      typeof document !== "undefined" &&
+      document.documentElement.classList.contains("theme-transitioning")
+    ) {
+      currentColorsRef.current = {
+        c1: [...params.rgba1],
+        c2: [...params.rgba2],
+        c3: [...params.rgba3],
+      };
+      drawFrameRef.current?.(performance.now());
+    }
   }, [params]);
 
   useEffect(() => {
@@ -184,7 +208,10 @@ export default function AnimatedGradient({
     const gl = canvas.getContext("webgl2", {
       premultipliedAlpha: true,
       alpha: true,
-      antialias: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
     });
     if (!gl) return;
 
@@ -255,13 +282,18 @@ export default function AnimatedGradient({
 
     let lastWidth = 0;
     let lastHeight = 0;
+    let effectiveDPR = 1;
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const resize = () => {
       const width = container.clientWidth || window.innerWidth;
       const height = container.clientHeight || window.innerHeight;
       const isMobile = window.innerWidth < 768;
 
-      // Guard: On mobile, ignore vertical address-bar shifts during scrolling to prevent WebGL buffer recreation
+      // Guard: On mobile, ignore vertical address-bar shifts during scrolling to prevent WebGL buffer recreation;
+      // canvas CSS keeps width/height at 100% so it always covers the full viewport without gaps.
       if (
         lastWidth > 0 &&
         Math.abs(width - lastWidth) < 15 &&
@@ -273,11 +305,9 @@ export default function AnimatedGradient({
       lastWidth = width;
       lastHeight = height;
 
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, isMobile ? 1.2 : 1.5);
-      canvas.width = Math.floor(width * pixelRatio);
-      canvas.height = Math.floor(height * pixelRatio);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      effectiveDPR = Math.min(window.devicePixelRatio || 1, isMobile ? 0.85 : 1.0);
+      canvas.width = Math.max(1, Math.floor(width * effectiveDPR));
+      canvas.height = Math.max(1, Math.floor(height * effectiveDPR));
       gl.viewport(0, 0, canvas.width, canvas.height);
     };
 
@@ -285,33 +315,31 @@ export default function AnimatedGradient({
     const resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(container);
 
+    let accumulatedMs = 0;
     startTimeRef.current = performance.now();
 
     let isRunning = true;
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        isRunning = false;
+        if (isRunning) {
+          accumulatedMs += performance.now() - startTimeRef.current;
+          isRunning = false;
+        }
         if (frameIdRef.current !== undefined) {
           cancelAnimationFrame(frameIdRef.current);
         }
-      } else {
-        if (!isRunning) {
-          isRunning = true;
-          startTimeRef.current = performance.now();
-          frameIdRef.current = requestAnimationFrame(animate);
-        }
+      } else if (!isRunning) {
+        isRunning = true;
+        startTimeRef.current = performance.now();
+        frameIdRef.current = requestAnimationFrame(animate);
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
-    const animate = (time) => {
-      if (!isRunning) return;
+    const drawFrame = (time) => {
       const p = paramsRef.current;
-      const elapsed = (time - startTimeRef.current) / 1000;
+      const elapsed = (accumulatedMs + (time - startTimeRef.current)) / 1000;
       const speed = (p.speed / 100) * 5;
-
-      const isMobile = window.innerWidth < 768;
-      const effectiveDPR = Math.min(window.devicePixelRatio || 1, isMobile ? 1.2 : 1.5);
 
       gl.uniform1f(uniforms.u_time, elapsed * speed + p.offset * 0.01);
       gl.uniform2f(uniforms.u_resolution, canvas.width, canvas.height);
@@ -319,10 +347,11 @@ export default function AnimatedGradient({
       gl.uniform1f(uniforms.u_scale, p.scale);
       gl.uniform1f(uniforms.u_rotation, (p.rotation * Math.PI) / 180);
 
-      const targetC1 = hexToRgba(p.color1);
-      const targetC2 = hexToRgba(p.color2);
-      const targetC3 = hexToRgba(p.color3);
+      const targetC1 = p.rgba1;
+      const targetC2 = p.rgba2;
+      const targetC3 = p.rgba3;
 
+      let colorsConverged = true;
       if (!currentColorsRef.current) {
         currentColorsRef.current = {
           c1: [...targetC1],
@@ -332,9 +361,19 @@ export default function AnimatedGradient({
       } else {
         const lerp = 0.08;
         for (let i = 0; i < 4; i++) {
-          currentColorsRef.current.c1[i] += (targetC1[i] - currentColorsRef.current.c1[i]) * lerp;
-          currentColorsRef.current.c2[i] += (targetC2[i] - currentColorsRef.current.c2[i]) * lerp;
-          currentColorsRef.current.c3[i] += (targetC3[i] - currentColorsRef.current.c3[i]) * lerp;
+          const d1 = targetC1[i] - currentColorsRef.current.c1[i];
+          const d2 = targetC2[i] - currentColorsRef.current.c2[i];
+          const d3 = targetC3[i] - currentColorsRef.current.c3[i];
+          if (Math.abs(d1) > 0.002 || Math.abs(d2) > 0.002 || Math.abs(d3) > 0.002) {
+            colorsConverged = false;
+            currentColorsRef.current.c1[i] += d1 * lerp;
+            currentColorsRef.current.c2[i] += d2 * lerp;
+            currentColorsRef.current.c3[i] += d3 * lerp;
+          } else {
+            currentColorsRef.current.c1[i] = targetC1[i];
+            currentColorsRef.current.c2[i] = targetC2[i];
+            currentColorsRef.current.c3[i] = targetC3[i];
+          }
         }
       }
 
@@ -357,7 +396,17 @@ export default function AnimatedGradient({
       );
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
-      frameIdRef.current = requestAnimationFrame(animate);
+      return colorsConverged;
+    };
+
+    drawFrameRef.current = drawFrame;
+
+    const animate = (time) => {
+      if (!isRunning) return;
+      const colorsConverged = drawFrame(time);
+      if (!prefersReducedMotion || !colorsConverged) {
+        frameIdRef.current = requestAnimationFrame(animate);
+      }
     };
 
     const handleContextLost = (event) => {
@@ -367,16 +416,22 @@ export default function AnimatedGradient({
         cancelAnimationFrame(frameIdRef.current);
       }
     };
+    const handleContextRestored = () => {
+      setContextVersion((v) => v + 1);
+    };
     canvas.addEventListener("webglcontextlost", handleContextLost);
+    canvas.addEventListener("webglcontextrestored", handleContextRestored);
 
     frameIdRef.current = requestAnimationFrame(animate);
 
     return () => {
       isRunning = false;
+      drawFrameRef.current = null;
       if (frameIdRef.current !== undefined) {
         cancelAnimationFrame(frameIdRef.current);
       }
       canvas.removeEventListener("webglcontextlost", handleContextLost);
+      canvas.removeEventListener("webglcontextrestored", handleContextRestored);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       resizeObserver.disconnect();
       gl.deleteProgram(program);
@@ -384,7 +439,7 @@ export default function AnimatedGradient({
       gl.deleteShader(fragmentShader);
       gl.deleteBuffer(positionBuffer);
     };
-  }, [isMounted]);
+  }, [isMounted, contextVersion]);
 
   return (
     <div

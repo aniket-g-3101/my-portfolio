@@ -66,15 +66,35 @@ export default function Certificates() {
 
   const sectionRef = useRef(null);
   const listContainerRef = useRef(null);
+  const hasPreloadedRef = useRef(false);
 
-  // Preload all certificate WebP images into browser memory on mount
+  // Lazily preload certificate WebP images when section approaches viewport
   useEffect(() => {
-    CERTIFICATES.forEach((cert) => {
-      if (cert.image) {
-        const img = new Image();
-        img.src = cert.image;
-      }
-    });
+    const el = sectionRef.current;
+    if (!el) return;
+
+    const preloadRemaining = () => {
+      if (hasPreloadedRef.current) return;
+      hasPreloadedRef.current = true;
+      CERTIFICATES.forEach((cert) => {
+        if (cert.image) {
+          const img = new Image();
+          img.src = cert.image;
+        }
+      });
+    };
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          preloadRemaining();
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "500px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
 
   // Track viewport visibility to pause auto-cycle when offscreen
@@ -97,7 +117,9 @@ export default function Certificates() {
     if (!isAutoPlay || !isInView) return;
 
     const timer = setInterval(() => {
-      setActiveIdx((prev) => (prev + 1) % CERTIFICATES.length);
+      if (!document.hidden) {
+        setActiveIdx((prev) => (prev + 1) % CERTIFICATES.length);
+      }
     }, 3500);
 
     return () => clearInterval(timer);
@@ -230,18 +252,18 @@ export default function Certificates() {
           { clipPath: "inset(0 0% 0 0)", x: 0, opacity: 1, duration: config.duration.section, ease: "power3.out" },
           "-=0.15"
         )
-        // 4. Certificate cards — cascading rise with soft depth blur
+        // 4. Certificate cards — cascading rise without expensive per-card CSS blur passes
         .fromTo(
           ".cert-list-item",
-          { opacity: 0, x: isMobile ? 0 : -16, y: isMobile ? 12 : 22, filter: isMobile ? "none" : "blur(5px)" },
+          { opacity: 0, x: isMobile ? 0 : -16, y: isMobile ? 12 : 22 },
           {
             opacity: 1,
             x: 0,
             y: 0,
-            filter: "blur(0px)",
             duration: config.duration.medium,
-            stagger: isMobile ? 0.03 : 0.05,
+            stagger: isMobile ? 0.03 : 0.045,
             ease: "power3.out",
+            clearProps: "transform",
           },
           "-=0.35"
         )

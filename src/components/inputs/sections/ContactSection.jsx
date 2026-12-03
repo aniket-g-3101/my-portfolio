@@ -14,7 +14,7 @@ import {
   MousePointerClick,
 } from "lucide-react";
 import { FiGithub, FiLinkedin } from "react-icons/fi";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import emailjs from "@emailjs/browser";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -28,11 +28,10 @@ import {
   safeSetStorage,
 } from "../../../utils/security";
 
-const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID?.trim() || "";
-const EMAILJS_TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID?.trim() || "";
-const EMAILJS_PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY?.trim() || "";
+const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID?.trim() || "service_ga4b2wb";
+const EMAILJS_TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID?.trim() || "template_pfo59z3";
+const EMAILJS_PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY?.trim() || "1lpiSwcZmp-fi2-c4";
 const SUBMIT_COOLDOWN_MS = 60_000;
-const MIN_FORM_FILL_MS = 800;
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -88,8 +87,19 @@ export default function ContactSection() {
   const [copiedNotification, setCopiedNotification] = useState("");
   const [hoveredNode, setHoveredNode] = useState(null);
   const [honeypot, setHoneypot] = useState("");
-  const formMountedAtRef = useRef(Date.now());
+  const [isInView, setIsInView] = useState(false);
   const lastSubmitMemoryRef = useRef(0);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsInView(entry.isIntersecting),
+      { threshold: 0.05 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Copy helper with visual notification banner
   const triggerCopy = async (text, label) => {
@@ -192,9 +202,9 @@ export default function ContactSection() {
     setIsSubmitting(true);
     setStatus({ type: "", message: "" });
 
-    // Silent bot trap: honeypot populated or impossibly fast automated submission
+    // Silent bot trap: honeypot populated
     const now = Date.now();
-    if (honeypot.trim() !== "" || now - formMountedAtRef.current < MIN_FORM_FILL_MS) {
+    if (honeypot.trim() !== "") {
       setStatus({
         type: "error",
         message: "Unable to send message right now. Please try again later.",
@@ -757,7 +767,7 @@ export default function ContactSection() {
 
               {/* ── 360° ORBITING GLOWING LIGHT PARTICLES ── */}
               <motion.div
-                animate={{ rotate: 360 }}
+                animate={isInView ? { rotate: 360 } : false}
                 transition={{ duration: 35, repeat: Infinity, ease: "linear" }}
                 className="absolute inset-0 flex items-center justify-center pointer-events-none"
               >
